@@ -1,0 +1,12 @@
+Copyright (c) 2026 Evan MacGregor. All rights reserved.
+
+This repository and all source files are proprietary and confidential.
+No permission is granted to use, copy, modify, merge, publish, distribute,
+sublicense, or sell this software without explicit prior written approval
+from the copyright holder.
+
+The container image published from this repository contains upstream
+open-source software (Caddy and its plugins) distributed under the
+licenses declared by those projects. This license applies to the build
+recipe (Dockerfile, scripts, CI configuration) in this repository, not
+to the upstream artifacts it packages.

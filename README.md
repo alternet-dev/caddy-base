@@ -1,0 +1,104 @@
+# alternet-dev/caddy-base
+
+Shared Caddy base image for every Alternet-managed system.
+
+`application-template` used to run `xcaddy build` at every per-system
+init, producing a `ghcr.io/<org>/<system>-caddy:<sha>` image that
+re-compiled an identical plugin set. Moving the build here once means
+downstream Dockerfiles just pull this image and `COPY` their own static
+assets on top.
+
+## Consumer pattern
+
+In the downstream system's `helm/caddy/Dockerfile`:
+
+```dockerfile
+FROM ghcr.io/alternet-dev/caddy:<pinned-tag>
+
+# Admin frontend static assets (built by react/stage_admin_frontend.sh)
+COPY static/admin/ /srv/admin/
+
+# Internal docs portal static assets (built by make docs-site-stage)
+COPY static/docs/ /srv/docs/
+```
+
+**Always pin a concrete tag. Never use `:latest` in production — it
+moves without warning when we publish a new `-alternet` build.**
+
+## Plugin inventory
+
+| Plugin                                     | Why                                          |
+| ------------------------------------------ | -------------------------------------------- |
+| `github.com/mholt/caddy-ratelimit`         | Per-route `guest_views` / `authenticated_*` edge rate limits used in every system. |
+| `github.com/greenpau/caddy-security`       | Authorization primitives for the edge matcher layer (hidden/masked paths, auth-host routing). |
+
+Future candidates (not yet included): `caddy-waf` (Coraza OWASP CRS). Evaluate
+operational overhead before adding; every addition bumps `-alternet<N>`.
+
+## Tag scheme
+
+`<upstream-caddy-version>-alternet<N>` where `N` increments when this
+repo's plugin list changes. An upstream Caddy bump resets `N` to `1` for
+the new upstream version.
+
+Examples:
+
+| Tag                 | Meaning                                              |
+| ------------------- | ---------------------------------------------------- |
+| `2.11.2-alternet1`  | Initial release with `caddy-ratelimit` + `caddy-security`. |
+| `2.11.2-alternet2`  | Added `caddy-waf` (hypothetical — not yet published). |
+| `2.12.0-alternet1`  | Upstream Caddy bumped to 2.12.0, same plugin set, `N` resets. |
+
+`:latest` tracks the highest `<upstream>-alternet<max-N>`. Pin a real tag
+in consumers; `:latest` is operator-facing only.
+
+## Versioning contract
+
+* The `ARG CADDY_VERSION` in `Dockerfile` is the **single source of truth**
+  for upstream Caddy.
+* The git tag drives CI. Pushing `v2.11.2-alternet1` triggers build +
+  publish to `ghcr.io/alternet-dev/caddy:2.11.2-alternet1` and
+  `ghcr.io/alternet-dev/caddy:latest`.
+* Plugin adds/removes bump `N`.
+* Plugin-version pins (if any — today none are pinned) bump `N`.
+
+## Bump process
+
+**Upstream Caddy bump** (`v2.11.2-alternet1` → `v2.12.0-alternet1`):
+
+1. Update `ARG CADDY_VERSION` in `Dockerfile` to the new upstream version.
+2. `docker build .` locally to confirm the plugin set still compiles.
+3. Commit and push to `main`.
+4. `git tag v2.12.0-alternet1 && git push --tags`.
+5. Watch CI; confirm the new tag appears under
+   [`ghcr.io/alternet-dev/caddy`](https://github.com/alternet-dev/caddy-base/pkgs/container/caddy).
+6. Announce the new tag to downstream systems; they pin at their own cadence.
+
+**Plugin change** (adding/removing/upgrading a plugin):
+
+1. Edit the `xcaddy build` invocation in `Dockerfile`.
+2. Update the **Plugin inventory** table in this README.
+3. Commit and push.
+4. Tag `v<current-upstream>-alternet<N+1>` and push.
+
+The `check-upstream.yml` workflow opens an issue when Caddy publishes
+a new upstream release, so step 1 of the upstream-bump flow is prompted
+automatically.
+
+## CA trust
+
+`caddy:<version>-alpine` (the runtime base here) ships `ca-certificates`
+via Alpine's base. No additional certs are needed for Let's Encrypt
+validation.
+
+## License
+
+This repo holds the build recipe. The published image contains upstream
+Caddy (Apache-2.0) and the plugins listed above (each under its own
+upstream license). See each project's `LICENSE` for terms.
+
+## Contributing
+
+Changes should come from `alternet-dev` maintainers. External plugin
+proposals: open an issue describing the plugin, the operational need,
+and any runtime overhead.

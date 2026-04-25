@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# Editor
+.idea/
+.vscode/
+*.swp
+
+# Build output (if anyone ever runs docker build locally with cache)
+.docker-cache/
