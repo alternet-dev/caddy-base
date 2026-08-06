@@ -15,8 +15,9 @@ jobs:
       UPSTREAM_REPOS: |
         caddyserver/caddy
         mholt/caddy-ratelimit
+        greenpau/caddy-security
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Read pinned versions from Dockerfile ARG declarations
         id: pinned
@@ -38,7 +39,13 @@ jobs:
             # Tolerate network / API errors -- log + skip the repo, don't fail the workflow
             latest=$(gh api "repos/$repo/releases/latest" --jq '.tag_name' 2>/dev/null || echo "")
             if [ -z "$latest" ]; then
-              echo "WARN: could not resolve latest release for $repo -- skipping"
+              # Not every upstream cuts GitHub Releases -- mholt/caddy-ratelimit
+              # tags without releasing. Fall back to the newest tag so the repo
+              # is still checked instead of silently skipped.
+              latest=$(gh api "repos/$repo/tags" --jq '.[0].name' 2>/dev/null || echo "")
+            fi
+            if [ -z "$latest" ]; then
+              echo "WARN: could not resolve latest release or tag for $repo -- skipping"
               continue
             fi
             # Map repo to ARG name: caddyserver/caddy -> CADDY_VERSION,
@@ -71,6 +78,13 @@ jobs:
           DIFFS: ${{ steps.compare.outputs.diffs }}
         run: |
           set -euo pipefail
+          # The label has to exist before `gh issue create --label` will accept
+          # it. It did not, so the 2026-07-01 run detected Caddy 2.11.2 -> 2.11.4
+          # correctly, failed here, and reported nothing for five weeks. Create
+          # it idempotently rather than depending on someone having made it.
+          gh label create "upstream-check" \
+            --description "Quarterly upstream version drift" \
+            --color "0e8a16" 2>/dev/null || true
           # Quarter label: Q1=Jan-Mar, Q2=Apr-Jun, Q3=Jul-Sep, Q4=Oct-Dec.
           month=$(date -u +%-m)
           year=$(date -u +%Y)
