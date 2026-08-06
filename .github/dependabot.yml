@@ -1,0 +1,27 @@
+version: 2
+
+# The quarterly check-upstream workflow watches Caddy and its plugins — the
+# things baked into the image. Nothing watched the actions building it, so
+# actions/checkout sat on v4 until GitHub's Node 20 deprecation surfaced it in
+# a run log nobody read.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Bumps the `FROM caddy:<version>` lines. CADDY_VERSION is an ARG, so
+  # Dependabot cannot see it — check-upstream covers that, and this covers the
+  # base-image reference itself.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
