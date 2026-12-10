@@ -58,10 +58,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # This catches a release tagged from the wrong commit by mistake. It is not
-      # an access control. Pushing a tag requires repository write access. A tag
-      # push runs the workflow in the tagged commit, which anyone with that
-      # access can change.
+      # A tag push uses the workflow in the tagged commit. The ancestry check
+      # runs only if that workflow includes it and catches accidental tagging
+      # from the wrong commit. It is not an access control. Creating a tag
+      # requires repository write access. For GitHub Apps, Contents write can
+      # suffice to tag an existing commit. Pushing a workflow edit also requires
+      # Workflows write.
       - name: Verify release tag
         env:
           IMAGE_TAG: ${{ steps.resolve.outputs.image_tag }}
