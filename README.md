@@ -54,8 +54,10 @@ in consumers; `:latest` is operator-facing only.
 
 ## Versioning contract
 
-* For a Dockerfile with digest-pinned bases, the release version must match
-  `ARG CADDY_VERSION` in the tagged `Dockerfile`.
+* For a Dockerfile with digest-pinned bases, the upstream Caddy version in the
+  release tag must match `ARG CADDY_VERSION` in the tagged `Dockerfile`. The
+  `-alternet<N>` suffix is not part of that version, so `v2.11.4-alternet1`
+  needs `ARG CADDY_VERSION=2.11.4`.
 * For older Dockerfiles with tag-only Caddy bases, CI uses the release tag's
   upstream version as the `CADDY_VERSION` build argument.
 * The git tag drives CI. Pushing `v2.11.2-alternet1` triggers build +
