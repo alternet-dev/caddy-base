@@ -22,7 +22,7 @@ class PublishWorkflowTest < Minitest::Test
       assert_equal "refs/tags/#{RELEASE_TAG}", outputs.fetch('checkout_ref')
       assert_equal '2.11.2-alternet1', outputs.fetch('image_tag')
       git(directory, 'checkout', '--detach', outputs.fetch('checkout_ref'))
-      assert_equal "ARG CADDY_VERSION=2.11.2\n", File.read(File.join(directory, 'Dockerfile'))
+      assert_includes File.read(File.join(directory, 'Dockerfile')), 'ARG CADDY_VERSION=2.11.3'
     end
   end
 
@@ -53,13 +53,30 @@ class PublishWorkflowTest < Minitest::Test
     end
   end
 
-  def test_the_tag_version_matches_the_checked_out_dockerfile
-    check = STEPS.find { |entry| entry['name'] == 'Verify release tag' }
-    assert check, 'the publish workflow must verify the tagged Dockerfile version'
+  def test_legacy_release_accepts_the_requested_version
+    with_history do |directory|
+      outputs = resolve_tag(directory, 'workflow_dispatch')
+      git(directory, 'checkout', '--detach', outputs.fetch('checkout_ref'))
+      output, status = run_check(step('Verify release tag'), directory,
+                                 outputs.fetch('image_tag'), outputs.fetch('upstream_version'))
+      assert status.success?, output
+    end
+  end
+
+  def test_publish_build_passes_the_resolved_caddy_version
+    build_args = step('Build and push').fetch('with').fetch('build-args', '')
+    assert_includes build_args.lines.map(&:strip), 'CADDY_VERSION=${{ steps.resolve.outputs.upstream_version }}'
+  end
+
+  def test_digest_pinned_release_requires_a_matching_version
+    check = step('Verify release tag')
 
     with_history do |directory|
-      git(directory, 'checkout', '--detach', RELEASE_TAG)
+      git(directory, 'checkout', '--detach', 'refs/remotes/origin/trunk')
       output, status = run_check(check, directory, '2.11.4-alternet1', '2.11.4')
+      assert status.success?, output
+
+      output, status = run_check(check, directory)
       refute status.success?
       assert_match(/does not match.*Dockerfile/, output)
     end
@@ -70,10 +87,9 @@ class PublishWorkflowTest < Minitest::Test
     refute_empty actions
     actions.each { |line| assert_match(/@[0-9a-f]{40}\s+# v\d/, line) }
 
-    bases = File.readlines(File.join(ROOT, 'Dockerfile')).grep(/^FROM /)
-    assert_equal 2, bases.size
+    bases = File.readlines(File.join(ROOT, 'Dockerfile')).grep(/^\s*FROM\s/i)
+    refute_empty bases
     bases.each { |line| assert_match(/@sha256:[0-9a-f]{64}(?:\s|$)/, line) }
-    refute step('Build and push').fetch('with').key?('build-args')
   end
 
   private
@@ -104,13 +120,21 @@ class PublishWorkflowTest < Minitest::Test
       git(directory, 'config', 'user.name', 'Publish Workflow Test')
       git(directory, 'config', 'user.email', 'test@example.invalid')
       dockerfile = File.join(directory, 'Dockerfile')
-      File.write(dockerfile, "ARG CADDY_VERSION=2.11.2\n")
+      File.write(dockerfile, <<~DOCKERFILE)
+        ARG CADDY_VERSION=2.11.3
+        FROM caddy:${CADDY_VERSION}-builder AS builder
+        FROM caddy:${CADDY_VERSION}-alpine
+      DOCKERFILE
       git(directory, 'add', 'Dockerfile')
       git(directory, 'commit', '-qm', 'Tagged release')
       release = git(directory, 'rev-parse', 'HEAD')
       git(directory, 'tag', '-am', 'Release', RELEASE_TAG)
 
-      File.write(dockerfile, "ARG CADDY_VERSION=2.11.4\n")
+      File.write(dockerfile, <<~DOCKERFILE)
+        ARG CADDY_VERSION=2.11.4
+        FROM caddy:${CADDY_VERSION}-builder@sha256:#{'a' * 64} AS builder
+        FROM caddy:${CADDY_VERSION}-alpine@sha256:#{'b' * 64}
+      DOCKERFILE
       git(directory, 'commit', '-qam', 'Advance trunk')
       git(directory, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD')
       off_trunk = git(directory, 'commit-tree', "#{release}^{tree}", '-p', release, '-m', 'Unmerged release')

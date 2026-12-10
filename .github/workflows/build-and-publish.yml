@@ -63,10 +63,14 @@ jobs:
             echo "error: tag 'v${IMAGE_TAG}' is not on trunk. Publish a tag from a commit on trunk." >&2
             exit 1
           fi
-          dockerfile_version=$(sed -n 's/^ARG CADDY_VERSION=//p' Dockerfile)
-          if [ "$UPSTREAM_VERSION" != "$dockerfile_version" ]; then
-            echo "error: tag 'v${IMAGE_TAG}' does not match CADDY_VERSION in the tagged Dockerfile (${dockerfile_version})." >&2
-            exit 1
+          # A version argument selects legacy tag-only bases. A digest fixes the
+          # base image, so the release version must match the pinned recipe.
+          if grep -Eiq '^[[:blank:]]*FROM[[:blank:]]+(--platform=[^[:blank:]]+[[:blank:]]+)?([^[:blank:]]+/)?caddy(:[^[:blank:]@]+)?@sha256:' Dockerfile; then
+            dockerfile_version=$(sed -n 's/^ARG CADDY_VERSION=//p' Dockerfile)
+            if [ "$UPSTREAM_VERSION" != "$dockerfile_version" ]; then
+              echo "error: tag 'v${IMAGE_TAG}' does not match CADDY_VERSION in the tagged Dockerfile (${dockerfile_version})." >&2
+              exit 1
+            fi
           fi
 
       - name: Set up QEMU
@@ -91,5 +95,7 @@ jobs:
           tags: |
             ghcr.io/alternet-dev/caddy:${{ steps.resolve.outputs.image_tag }}
             ghcr.io/alternet-dev/caddy:latest
+          build-args: |
+            CADDY_VERSION=${{ steps.resolve.outputs.upstream_version }}
           provenance: true
           sbom: true

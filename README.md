@@ -54,13 +54,15 @@ in consumers; `:latest` is operator-facing only.
 
 ## Versioning contract
 
-* The `ARG CADDY_VERSION` in `Dockerfile` is the **single source of truth**
-  for upstream Caddy.
+* For digest-pinned Caddy bases, the release version must match
+  `ARG CADDY_VERSION` in the tagged `Dockerfile`.
+* For older Dockerfiles with tag-only Caddy bases, CI uses the release tag's
+  upstream version as the `CADDY_VERSION` build argument.
 * The git tag drives CI. Pushing `v2.11.2-alternet1` triggers build +
   publish to `ghcr.io/alternet-dev/caddy:2.11.2-alternet1` and
   `ghcr.io/alternet-dev/caddy:latest`.
 * A manual run builds the requested tag. Publish tags must point to commits
-  on `trunk` and match `CADDY_VERSION` in the tagged Dockerfile.
+  on `trunk`.
 * Plugin adds/removes bump `N`.
 * Plugin-version pins (if any — today none are pinned) bump `N`.
 
