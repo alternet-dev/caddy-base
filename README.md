@@ -65,7 +65,9 @@ in consumers; `:latest` is operator-facing only.
   that its commit is on `trunk`.
 * Push release tags for commits on `trunk`. A tag push runs the workflow from
   the tagged commit, so the ancestry check covers commits that contain this
-  workflow update.
+  workflow update. The check catches a release tagged from the wrong commit by
+  mistake. It is not an access control: anyone who can push a tag can also
+  change the workflow in the commit they tag.
 * Plugin adds/removes bump `N`.
 * Changes to `CADDY_RATELIMIT_VERSION` or `CADDY_SECURITY_VERSION` bump `N`.
 
