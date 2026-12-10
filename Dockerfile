@@ -10,6 +10,7 @@
 # runtime stage pulls in the compiled binary over a vanilla caddy:alpine
 # (which already ships ca-certificates for Let's Encrypt trust).
 
+# Update both base-image digests when changing this version.
 ARG CADDY_VERSION=2.11.4
 
 # Plugin versions are pinned so two builds of the same image tag produce the
@@ -22,7 +23,7 @@ ARG CADDY_VERSION=2.11.4
 ARG CADDY_RATELIMIT_VERSION=v0.1.0
 ARG CADDY_SECURITY_VERSION=v1.1.64
 
-FROM caddy:${CADDY_VERSION}-builder AS builder
+FROM caddy:${CADDY_VERSION}-builder@sha256:369218c81ca6d6af249981221b3a5c764d886dd5b058f51d144066de13f2418d AS builder
 
 # ARGs declared before the first FROM are not in scope inside a stage.
 ARG CADDY_RATELIMIT_VERSION
@@ -34,7 +35,7 @@ RUN xcaddy build \
     --with github.com/mholt/caddy-ratelimit@${CADDY_RATELIMIT_VERSION} \
     --with github.com/greenpau/caddy-security@${CADDY_SECURITY_VERSION}
 
-FROM caddy:${CADDY_VERSION}-alpine
+FROM caddy:${CADDY_VERSION}-alpine@sha256:6aeddd44c3078b0f9a35206472a11420648a79c184603ef95957d0a20044cb2b
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 
 # NO frontend or docs static assets are baked in here — those live in
