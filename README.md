@@ -59,6 +59,8 @@ in consumers; `:latest` is operator-facing only.
 * The git tag drives CI. Pushing `v2.11.2-alternet1` triggers build +
   publish to `ghcr.io/alternet-dev/caddy:2.11.2-alternet1` and
   `ghcr.io/alternet-dev/caddy:latest`.
+* A manual run builds the requested tag. Publish tags must point to commits
+  on `trunk` and match `CADDY_VERSION` in the tagged Dockerfile.
 * Plugin adds/removes bump `N`.
 * Plugin-version pins (if any — today none are pinned) bump `N`.
 
@@ -66,9 +68,10 @@ in consumers; `:latest` is operator-facing only.
 
 **Upstream Caddy bump** (`v2.11.2-alternet1` → `v2.12.0-alternet1`):
 
-1. Update `ARG CADDY_VERSION` in `Dockerfile` to the new upstream version.
+1. Update `ARG CADDY_VERSION` in `Dockerfile` and pin both `FROM` references
+   to the new version's multi-platform image digests.
 2. `docker build .` locally to confirm the plugin set still compiles.
-3. Commit and push to `main`.
+3. Commit and push to `trunk`.
 4. `git tag v2.12.0-alternet1 && git push --tags`.
 5. Watch CI; confirm the new tag appears under
    [`ghcr.io/alternet-dev/caddy`](https://github.com/alternet-dev/caddy-base/pkgs/container/caddy).
