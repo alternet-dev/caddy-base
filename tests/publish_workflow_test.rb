@@ -58,7 +58,9 @@ class PublishWorkflowTest < Minitest::Test
     check = STEPS.find { |entry| entry['name'] == 'Verify release tag' }
     assert check, 'the publish workflow must verify that the tag is on trunk'
     assert_operator STEPS.index(check), :>, STEPS.index(step('Checkout'))
-    assert_operator STEPS.index(check), :<, STEPS.index(step('Set up QEMU'))
+    ['Log in to GHCR', 'Build and push'].each do |name|
+      assert_operator STEPS.index(check), :<, STEPS.index(step(name)), "the release check must run before #{name}"
+    end
 
     with_history do |directory|
       git(directory, 'checkout', '--detach', RELEASE_TAG)
