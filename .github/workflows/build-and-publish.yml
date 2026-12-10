@@ -59,8 +59,9 @@ jobs:
           persist-credentials: false
 
       # This catches a release tagged from the wrong commit by mistake. It is not
-      # an access control: a tag push runs the workflow in the tagged commit, and
-      # anyone who can push a tag can also change the workflow in that commit.
+      # an access control. Pushing a tag requires repository write access. A tag
+      # push runs the workflow in the tagged commit, which anyone with that
+      # access can change.
       - name: Verify release tag
         env:
           IMAGE_TAG: ${{ steps.resolve.outputs.image_tag }}
