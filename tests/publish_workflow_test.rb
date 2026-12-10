@@ -1,3 +1,4 @@
+require 'json'
 require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
@@ -32,6 +33,24 @@ class PublishWorkflowTest < Minitest::Test
       outputs = resolve_tag(directory, 'push', "refs/tags/#{RELEASE_TAG}", commit)
       assert_equal commit, outputs['checkout_ref']
       assert_equal '2.11.2-alternet1', outputs.fetch('image_tag')
+    end
+  end
+
+  def test_release_tag_must_also_be_a_valid_image_tag
+    Dir.mktmpdir('publish-tag-test') do |directory|
+      ['2.11.4-alternet+1', '2.11.4-alternet/1', '.2.11.4-alternet1',
+       '-2.11.4-alternet1', "2.11.4-alternet#{'a' * 114}"].each do |image_tag|
+        ref = "refs/tags/v#{image_tag}"
+        assert system('git', 'check-ref-format', ref), "expected a valid Git ref: #{ref}"
+        output, status = run_resolver(directory, 'push', ref)
+        refute status.success?, "expected a valid Git ref with an invalid image tag to fail: #{ref}"
+        assert_match(/invalid Docker image tag/, output)
+      end
+
+      image_tag = "2.11.4-alternet#{'a' * 113}"
+      assert_equal 128, image_tag.length
+      outputs = resolve_tag(directory, 'push', "refs/tags/v#{image_tag}")
+      assert_equal image_tag, outputs.fetch('image_tag')
     end
   end
 
@@ -87,9 +106,23 @@ class PublishWorkflowTest < Minitest::Test
     refute_empty actions
     actions.each { |line| assert_match(/@[0-9a-f]{40}\s+# v\d/, line) }
 
-    bases = File.readlines(File.join(ROOT, 'Dockerfile')).grep(/^\s*FROM\s/i)
+    bases = base_image_references
     refute_empty bases
-    bases.each { |line| assert_match(/@sha256:[0-9a-f]{64}(?:\s|$)/, line) }
+    bases.each { |base| assert_match(/@sha256:[0-9a-f]{64}\z/, base) }
+  end
+
+  def test_pinned_base_images_cover_every_release_platform
+    platforms = step('Build and push').fetch('with').fetch('platforms').split(',')
+    base_image_references.each do |base|
+      output, error, status = Open3.capture3('docker', 'buildx', 'imagetools', 'inspect', '--raw', base)
+      assert status.success?, "could not inspect #{base}: #{error}"
+      manifest = JSON.parse(output)
+      available = manifest.fetch('manifests', []).map do |entry|
+        platform = entry.fetch('platform', {})
+        "#{platform['os']}/#{platform['architecture']}"
+      end
+      assert_empty platforms - available, "#{base} must contain #{platforms.join(' and ')}"
+    end
   end
 
   private
@@ -99,14 +132,26 @@ class PublishWorkflowTest < Minitest::Test
   end
 
   def resolve_tag(directory, event, ref = 'refs/heads/trunk', commit = '')
-    output_file = File.join(directory, 'outputs')
+    output, status = run_resolver(directory, event, ref, commit)
+    assert status.success?, output
+    File.readlines(File.join(directory, 'outputs'), chomp: true).map { |line| line.split('=', 2) }.to_h
+  end
+
+  def run_resolver(directory, event, ref, commit = '')
     env = {
       'GITHUB_EVENT_NAME' => event, 'GITHUB_REF' => ref, 'GITHUB_SHA' => commit,
-      'INPUT_TAG' => event == 'workflow_dispatch' ? RELEASE_TAG : '', 'GITHUB_OUTPUT' => output_file
+      'INPUT_TAG' => event == 'workflow_dispatch' ? RELEASE_TAG : '',
+      'GITHUB_OUTPUT' => File.join(directory, 'outputs')
     }
-    output, status = Open3.capture2e(env, 'bash', '-e', '-c', step('Resolve tag').fetch('run'), chdir: directory)
-    assert status.success?, output
-    File.readlines(output_file, chomp: true).map { |line| line.split('=', 2) }.to_h
+    Open3.capture2e(env, 'bash', '-e', '-c', step('Resolve tag').fetch('run'), chdir: directory)
+  end
+
+  def base_image_references
+    dockerfile = File.read(File.join(ROOT, 'Dockerfile'))
+    defaults = dockerfile.scan(/^\s*ARG\s+(\w+)=(\S+)/i).to_h
+    dockerfile.scan(/^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/i).flatten.map do |base|
+      base.gsub(/\$\{(\w+)\}/) { defaults.fetch(Regexp.last_match(1)) }
+    end
   end
 
   def run_check(check, directory, image_tag = '2.11.2-alternet1', version = '2.11.2')
@@ -131,9 +176,12 @@ class PublishWorkflowTest < Minitest::Test
       git(directory, 'tag', '-am', 'Release', RELEASE_TAG)
 
       File.write(dockerfile, <<~DOCKERFILE)
+        ARG BASE=caddy
         ARG CADDY_VERSION=2.11.4
-        FROM caddy:${CADDY_VERSION}-builder@sha256:#{'a' * 64} AS builder
-        FROM caddy:${CADDY_VERSION}-alpine@sha256:#{'b' * 64}
+        ARG BUILDER_DIGEST=sha256:#{'a' * 64}
+        ARG RUNTIME_DIGEST=sha256:#{'b' * 64}
+        FROM ${BASE}:${CADDY_VERSION}-builder@${BUILDER_DIGEST} AS builder
+        FROM ${BASE}:${CADDY_VERSION}-alpine@${RUNTIME_DIGEST}
       DOCKERFILE
       git(directory, 'commit', '-qam', 'Advance trunk')
       git(directory, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD')

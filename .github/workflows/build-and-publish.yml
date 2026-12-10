@@ -39,6 +39,10 @@ jobs:
             exit 1
           fi
           image_tag="${ref#v}"                       # v2.11.2-alternet1 -> 2.11.2-alternet1
+          if ! printf '%s\n' "$image_tag" | LC_ALL=C grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
+            echo "error: invalid Docker image tag '${image_tag}'" >&2
+            exit 1
+          fi
           upstream_version="${image_tag%-alternet*}" # 2.11.2-alternet1  -> 2.11.2
           {
             echo "checkout_ref=${checkout_ref}"
@@ -63,14 +67,19 @@ jobs:
             echo "error: tag 'v${IMAGE_TAG}' is not on trunk. Publish a tag from a commit on trunk." >&2
             exit 1
           fi
-          # A version argument selects legacy tag-only bases. A digest fixes the
-          # base image, so the release version must match the pinned recipe.
-          if grep -Eiq '^[[:blank:]]*FROM[[:blank:]]+(--platform=[^[:blank:]]+[[:blank:]]+)?([^[:blank:]]+/)?caddy(:[^[:blank:]@]+)?@sha256:' Dockerfile; then
-            dockerfile_version=$(sed -n 's/^ARG CADDY_VERSION=//p' Dockerfile)
-            if [ "$UPSTREAM_VERSION" != "$dockerfile_version" ]; then
-              echo "error: tag 'v${IMAGE_TAG}' does not match CADDY_VERSION in the tagged Dockerfile (${dockerfile_version})." >&2
-              exit 1
-            fi
+          # Only the historical tag-only recipe can select different bases
+          # through a version override. A digest can be supplied by an ARG.
+          dockerfile_version=$(sed -n 's/^ARG CADDY_VERSION=//p' Dockerfile)
+          if [ "$UPSTREAM_VERSION" != "$dockerfile_version" ] && ! awk '
+            toupper($1) == "FROM" {
+              if ($2 == "caddy:${CADDY_VERSION}-builder") builder++
+              else if ($2 == "caddy:${CADDY_VERSION}-alpine") runtime++
+              else other++
+            }
+            END { exit !(builder == 1 && runtime == 1 && !other) }
+          ' Dockerfile; then
+            echo "error: tag 'v${IMAGE_TAG}' does not match CADDY_VERSION in the tagged Dockerfile (${dockerfile_version})." >&2
+            exit 1
           fi
 
       - name: Set up QEMU
